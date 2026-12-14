@@ -75,6 +75,35 @@ existing things to it when an item touches them anyway, not as a sweep.
 
 ## NPCs and world
 
+Dynamic NPCs (decided 2026-12-14): a saved utility brain for roaming raiders, and Claude Haiku 5.5 lines written
+ahead of time in batches. Raiders loot death piles, brain state survives a deploy, and NPCs fight each other only
+rarely. One commit per item, in this order.
+
+- [ ] Roaming NPC level from danger: `World.tick` spawns `kind.generate(1)` everywhere, so deep raiders are as weak
+  as the ones by the spawn. Use `danger_level` of the spawn square.
+- [ ] Save NPC brains: a `MIGRATIONS` step adds `brain` (JSON: version, action, traits, goal, quarry and grudge by
+  discord id + tick) and `items` (looted kit, as the `store` table keeps shelves) to `npc`. Old rows load fresh.
+  Round-trip test in `test_game_logic.py`.
+- [ ] `Behavior.UtilityBrain`: actions with `score(npc, world)` and `act(npc, world)`; the hunt-or-wander branch in
+  `World.tick` becomes `npc.brain.act(world)`. Hunt, retreat and wander only, matching today's play: 10 seeds x
+  2000 ticks should match `sim_history` within noise. Animals keep `Fleeing`, Warlords `Aggressive`.
+- [ ] Traits and grudges: aggression, greed and caution rolled 0-1 at spawn weight the scores. A raider that
+  retreats remembers who hurt it and, healed, scores hunting them higher. Metric: grudges that came back.
+- [ ] Ambush and regroup: with no prey, a raider waits in ruins beside a road or a stocked cache; hurt or
+  outgunned, it steps toward another raider. No free first hit (an open question). Metric: ambushes sprung.
+- [ ] Raiders loot death piles: with a pile in sight and nobody close, walk to it and take the most valuable items
+  it can carry into its inventory (killing it gets them back). DM the pile's owner where it is. Metrics: piles
+  looted by NPCs, items players got back.
+- [ ] Rare NPC fights: two hostile NPCs on one square roll `NPC_FEUD_CHANCE` (start 0.02) a tick; raiders over a
+  pile, now and then a large animal. The loser's kit drops as a pile; Warlords never feud. Metric: NPC kills by
+  NPCs per 1000 ticks, kept well under a tenth of player kills.
+- [ ] NPC line pools: an `npc_line` table of lines keyed by situation, NPC kind and top trait, with `{name}`,
+  `{squares}`, `{bearing}`, `{item}` slots; today's fixed text is the fallback. No API calls yet.
+- [ ] Haiku refill: behind `[Anthropic] ApiKey` (or `ANTHROPIC_API_KEY`; unset means off), a job on the bot loop
+  refills low pools with one Message Batches request per key (`claude-haiku-5-5`, low effort, structured output,
+  the Theme section's tone rules). Keep a line only if it fits the length cap, has its slots, and passes the server
+  simulator's mention and link rules; skip refused requests. Tests and simulators never call the API.
+
 ## Persistence
 
 ## Discord UX
