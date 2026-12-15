@@ -2120,6 +2120,35 @@ def test_a_raider_that_spots_you_closes_in_and_warns_you_once(adapter, lone_raid
     assert news == ["Stalker hits you for 2 damage."]  # caught you standing still
 
 
+@pytest.mark.parametrize("danger, level", [(6, 6), (1, 1), (0, 1)])
+@pytest.mark.parametrize("kind", ["raider", "animal"])
+def test_a_roaming_npc_spawns_as_tough_as_the_square_it_lands_on(
+    adapter, monkeypatch, danger, level, kind
+):
+    world = adapter.world
+    square = world.wilds[0]
+    square.level = danger
+    # Room for one spawn, and it can only land on that square.
+    world.wilds = [square] * GameSpace.WILDS_PER_RAIDER
+    world.npcs = []
+    monkeypatch.setattr(GameSpace, "ANIMAL_SHARE", 1 if kind == "animal" else 0)
+    asked = []
+    generate = Actors.NPC.generate.__func__  # Raider's, and what Animal's builds on
+
+    def spy(cls, level):
+        asked.append(level)
+        return generate(cls, level)
+
+    monkeypatch.setattr(Actors.NPC, "generate", classmethod(spy))
+
+    world.tick()
+    [npc] = world.npcs
+    assert isinstance(npc, Actors.Animal if kind == "animal" else Actors.Raider)
+    assert asked == [level]
+    # Spawned on it; the same tick may have moved it a step, diagonals included.
+    assert max(abs(npc.location.x - square.x), abs(npc.location.y - square.y)) <= 1
+
+
 def test_a_towns_residents_are_the_same_every_visit_and_leave_the_game_rng_alone():
     town = GameSpace.Town(3, 4, "Hub")
     random.seed(1)
