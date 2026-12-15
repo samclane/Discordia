@@ -287,7 +287,9 @@ class NPC(Actor):
         self.flavor_text: str = "<NONE>"
         self.base_attack = 1
         self.currency: int = 0  # what the killer pockets, alongside the inventory
-        self.brain = Behavior.FiniteStateMachine(self, Behavior.Aggressive())
+        self.brain: Behavior.FiniteStateMachine | Behavior.UtilityBrain = (
+            Behavior.FiniteStateMachine(self, Behavior.Aggressive())
+        )
         self.quarry: PlayerCharacter | None = None  # who it last warned it's hunting
         # Where it died, so an attack queued on it this tick can say someone got there first (World.attack).
         self.fell_at: GameSpace.Space | None = None
@@ -348,6 +350,7 @@ class Raider(NPC):
         super().__init__(*args, **kwargs)
         self.flavor_text = "A raider, looking to take what they can from you."
         self.base_attack = 2
+        self.brain = Behavior.UtilityBrain(self)
 
     @property
     def sprite_path(self) -> str:

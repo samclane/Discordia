@@ -1641,16 +1641,10 @@ class World:
                 and not isinstance(p.location, Town)
                 and not self.spares(npc, p)
             ]
-            if not targets:
-                prey = self.prey_in_sight(npc.location, npc)
-                if prey is None:
-                    npc.attempt_move(random.choice(list(DIRECTION_VECTORS.values())))
-                elif warning := npc.brain.see(prey):
-                    events.append(
-                        PlayerActionResponse(
-                            is_successful=True, target=prey, source=npc, text=warning
-                        )
-                    )
+            if (
+                not targets
+            ):  # hunt, retreat or wander: Behavior.UtilityBrain for raiders
+                events += npc.brain.act(self)
                 continue
             target = random.choice(targets)
             deaths = target.deaths

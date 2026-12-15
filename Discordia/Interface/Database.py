@@ -148,9 +148,10 @@ def _restore_item(class_path: str, state: str | None) -> Equipment:
 
 
 # NPC.brain as saved. Bump BRAIN_VERSION when the shape changes: a brain saved under another version (or none, from
-# before brains were saved) loads fresh, as a new NPC's would. _BRAIN_ACTIONS: what it's doing, by name.
+# before brains were saved) loads fresh, as a new NPC's would. `action` is brain.action: a FiniteStateMachine's
+# state (_BRAIN_STATES), or the name of the Behavior.UtilityBrain action a raider last took.
 BRAIN_VERSION = 1
-_BRAIN_ACTIONS = {"Aggressive": Behavior.Aggressive, "Fleeing": Behavior.Fleeing}
+_BRAIN_STATES = {"Aggressive": Behavior.Aggressive, "Fleeing": Behavior.Fleeing}
 
 
 def _npc_brain(npc: Actors.NPC, discord_ids: dict[int, int]) -> str:
@@ -159,7 +160,7 @@ def _npc_brain(npc: Actors.NPC, discord_ids: dict[int, int]) -> str:
     return json.dumps(
         {
             "version": BRAIN_VERSION,
-            "action": type(npc.brain.current_state).__name__,
+            "action": npc.brain.action,
             "quarry": discord_ids.get(id(npc.quarry)),
         }
     )
@@ -174,10 +175,16 @@ def _restore_brain(
     brain = json.loads(saved or "null")
     if not isinstance(brain, dict) or brain.get("version") != BRAIN_VERSION:
         return  # older or missing: a fresh brain, as generated
-    action = _BRAIN_ACTIONS.get(brain.get("action"))
-    # Already in it, keep the one it has: a Warlord's Aggressive is tuned never to flee.
-    if action is not None and not isinstance(npc.brain.current_state, action):
-        npc.brain.change_state(action())
+    action = brain.get("action")
+    if isinstance(npc.brain, Behavior.UtilityBrain):
+        # It rescores every tick, so this is only the label until then. A raider saved by the state machine
+        # ("Aggressive", "Fleeing") rescores the same from its hit points.
+        if action in {type(a).__name__ for a in npc.brain.ACTIONS}:
+            npc.brain.action = action
+    elif (state := _BRAIN_STATES.get(action)) is not None and not isinstance(
+        npc.brain.current_state, state
+    ):  # already in it, keep the one it has: a Warlord's Aggressive is tuned never to flee
+        npc.brain.change_state(state())
     npc.quarry = players.get(brain.get("quarry"))
 
 
