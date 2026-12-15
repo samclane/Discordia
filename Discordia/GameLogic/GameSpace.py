@@ -1431,8 +1431,18 @@ class World:
     def prey_in_sight(
         self, space: Space, hunter: Actors.NPC | None = None
     ) -> Actors.PlayerCharacter | None:
-        """The nearest player a raider at `space` can see: within NPC_SIGHT, twice that on a plaza, and not safe in
-        a town or hidden in ruins, nor one `hunter` spares."""
+        """The nearest of players_in_sight."""
+        return min(
+            self.players_in_sight(space, hunter),
+            key=lambda p: space.distance(p.location),
+            default=None,
+        )
+
+    def players_in_sight(
+        self, space: Space, hunter: Actors.NPC | None = None
+    ) -> List[Actors.PlayerCharacter]:
+        """The players a raider at `space` can see: within NPC_SIGHT, twice that on a plaza, and not safe in a town
+        or hidden in ruins, nor one `hunter` spares."""
 
         def sight(terrain: Terrain) -> int:
             return (
@@ -1441,7 +1451,7 @@ class World:
                 else NPC_SIGHT * (2 if isinstance(terrain, PlazaTerrain) else 1)
             )
 
-        in_sight = [
+        return [
             p
             for p in self.players
             if p.location is not None
@@ -1450,7 +1460,6 @@ class World:
             <= sight(p.location.terrain)
             and not (hunter and self.spares(hunter, p))
         ]
-        return min(in_sight, key=lambda p: space.distance(p.location), default=None)
 
     def stocked_caches(self) -> List[Cache]:
         """The loaded caches with something in them: never emptied, or refilled since."""

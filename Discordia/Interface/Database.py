@@ -148,8 +148,10 @@ def _restore_item(class_path: str, state: str | None) -> Equipment:
 
 
 # NPC.brain as saved. Bump BRAIN_VERSION when the shape changes: a brain saved under another version (or none, from
-# before brains were saved) loads fresh, as a new NPC's would. `action` is brain.action: a FiniteStateMachine's
-# state (_BRAIN_STATES), or the name of the Behavior.UtilityBrain action a raider last took.
+# before brains were saved) loads fresh, as a new NPC's would. A new key that loads fine when missing needs no bump.
+# `action` is brain.action: a FiniteStateMachine's state (_BRAIN_STATES), or the name of the Behavior.UtilityBrain
+# action a raider last took. A raider's also has `traits` [aggression, greed, caution], `retreating`, and `grudge`
+# {player: discord id, tick}.
 BRAIN_VERSION = 1
 _BRAIN_STATES = {"Aggressive": Behavior.Aggressive, "Fleeing": Behavior.Fleeing}
 
@@ -157,13 +159,18 @@ _BRAIN_STATES = {"Aggressive": Behavior.Aggressive, "Fleeing": Behavior.Fleeing}
 def _npc_brain(npc: Actors.NPC, discord_ids: dict[int, int]) -> str:
     """`discord_ids`: id() of each registered character -> its discord id, since a saved quarry has to outlive
     the PlayerCharacter object it pointed at."""
-    return json.dumps(
-        {
-            "version": BRAIN_VERSION,
-            "action": npc.brain.action,
-            "quarry": discord_ids.get(id(npc.quarry)),
-        }
-    )
+    brain = npc.brain
+    saved = {
+        "version": BRAIN_VERSION,
+        "action": brain.action,
+        "quarry": discord_ids.get(id(npc.quarry)),
+    }
+    if isinstance(brain, Behavior.UtilityBrain):
+        saved["traits"] = [brain.aggression, brain.greed, brain.caution]
+        saved["retreating"] = brain.retreating
+        if (grudge := discord_ids.get(id(brain.grudge))) is not None:
+            saved["grudge"] = {"player": grudge, "tick": brain.grudge_tick}
+    return json.dumps(saved)
 
 
 def _restore_brain(
@@ -181,6 +188,19 @@ def _restore_brain(
         # ("Aggressive", "Fleeing") rescores the same from its hit points.
         if action in {type(a).__name__ for a in npc.brain.ACTIONS}:
             npc.brain.action = action
+        traits = brain.get("traits")
+        if (
+            isinstance(traits, list)
+            and len(traits) == 3
+            and all(isinstance(t, (int, float)) and 0 <= t <= 1 for t in traits)
+        ):  # else keep the ones it was just rolled: saved before traits, or garbled
+            npc.brain.aggression, npc.brain.greed, npc.brain.caution = traits
+        npc.brain.retreating = brain.get("retreating") is True
+        grudge = brain.get("grudge")
+        if isinstance(grudge, dict) and grudge.get("player") in players:
+            npc.brain.grudge = players[grudge["player"]]
+            tick = grudge.get("tick")
+            npc.brain.grudge_tick = tick if isinstance(tick, int) else None
     elif (state := _BRAIN_STATES.get(action)) is not None and not isinstance(
         npc.brain.current_state, state
     ):  # already in it, keep the one it has: a Warlord's Aggressive is tuned never to flee
