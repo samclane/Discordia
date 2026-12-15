@@ -1626,7 +1626,10 @@ class World:
         self._post_warlords()
         if self.wilds and len(self.npcs) < len(self.wilds) // WILDS_PER_RAIDER:
             kind = Actors.Animal if random.random() < ANIMAL_SHARE else Actors.Raider
-            self.add_actor(kind.generate(1), random.choice(self.wilds))
+            # As tough as the square it turns up on (its rolled danger_level), so a deep raider soaks more and
+            # carries more than one by the spawn. Floored at 1 in case a square was never rated.
+            where = random.choice(self.wilds)
+            self.add_actor(kind.generate(max(1, where.level)), where)
         for npc in self.npcs:
             if not self.near_a_player(npc.location):
                 continue  # the world holds still where nobody is

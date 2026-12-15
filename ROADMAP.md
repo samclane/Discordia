@@ -79,7 +79,7 @@ Dynamic NPCs (decided 2026-12-14): a saved utility brain for roaming raiders, an
 ahead of time in batches. Raiders loot death piles, brain state survives a deploy, and NPCs fight each other only
 rarely. One commit per item, in this order.
 
-- [ ] Roaming NPC level from danger: `World.tick` spawns `kind.generate(1)` everywhere, so deep raiders are as weak
+- [x] Roaming NPC level from danger: `World.tick` spawns `kind.generate(1)` everywhere, so deep raiders are as weak
   as the ones by the spawn. Use `danger_level` of the spawn square.
 - [ ] Save NPC brains: a `MIGRATIONS` step adds `brain` (JSON: version, action, traits, goal, quarry and grudge by
   discord id + tick) and `items` (looted kit, as the `store` table keeps shelves) to `npc`. Old rows load fresh.
@@ -315,3 +315,5 @@ Hand-rolled parts an existing library already does. Researched 2026-11-03; in th
 - 2026-11-15 Simulation report map on Leaflet (asked 2026-11-15): pan, zoom and pinch like the live map, each explored
   chunk at full resolution (was one 4px-a-square picture), trails, deaths, town and hover dots as layers. The live
   map's vendored Leaflet is inlined, so `sim.html` still works offline; ~1.8 MB for 30 chunks.
+- 2026-12-15 Roaming NPC level from danger: `World.tick` spawns a raider or animal at its square's rolled
+  `danger_level` (floored at 1), not level 1 everywhere, so deep ones have more hit points and money.
