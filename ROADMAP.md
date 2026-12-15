@@ -317,3 +317,5 @@ Hand-rolled parts an existing library already does. Researched 2026-11-03; in th
   map's vendored Leaflet is inlined, so `sim.html` still works offline; ~1.8 MB for 30 chunks.
 - 2026-12-15 Roaming NPC level from danger: `World.tick` spawns a raider or animal at its square's rolled
   `danger_level` (floored at 1), not level 1 everywhere, so deep ones have more hit points and money.
+  10 seeds x 2000: within noise (deaths 4.4 -> 5.4, mean level 2.08 -> 1.9; a control drawing the square the same
+  way but spawning at level 1 gave 6.1 and 2.28). The bots seldom go past danger 3, so they rarely meet a deep one.
