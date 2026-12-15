@@ -84,7 +84,7 @@ rarely. One commit per item, in this order.
 - [x] Save NPC brains: a `MIGRATIONS` step adds `brain` (JSON: version, action, traits, goal, quarry and grudge by
   discord id + tick) and `items` (looted kit, as the `store` table keeps shelves) to `npc`. Old rows load fresh.
   Round-trip test in `test_game_logic.py`.
-- [ ] `Behavior.UtilityBrain`: actions with `score(npc, world)` and `act(npc, world)`; the hunt-or-wander branch in
+- [x] `Behavior.UtilityBrain`: actions with `score(npc, world)` and `act(npc, world)`; the hunt-or-wander branch in
   `World.tick` becomes `npc.brain.act(world)`. Hunt, retreat and wander only, matching today's play: 10 seeds x
   2000 ticks should match `sim_history` within noise. Animals keep `Fleeing`, Warlords `Aggressive`.
 - [ ] Traits and grudges: aggression, greed and caution rolled 0-1 at spawn weight the scores. A raider that
@@ -323,3 +323,7 @@ Hand-rolled parts an existing library already does. Researched 2026-11-03; in th
   1: what it's doing, Aggressive or Fleeing, and its quarry by discord id), so a restart no longer turns a fleeing
   raider back on you or has a hunting one warn you twice; kit saves like a store shelf. Old rows and other versions
   load fresh. Traits, goal and grudges join the JSON with the steps that add them.
+- 2026-12-15 `Behavior.UtilityBrain`: roaming raiders score Retreat (hurt past `FLEE_AT` with prey in sight),
+  Hunt (prey in sight) and Wander, and do the best; `World.tick` calls `npc.brain.act(world)` for every NPC, the
+  old machines too. The save keeps the action's name. 10 seeds x 2000: identical to the step before (deaths 5.4,
+  mean level 1.9, worth 429.6). Hunt doesn't weigh the odds yet; traits do that next.

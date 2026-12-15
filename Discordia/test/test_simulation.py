@@ -26,7 +26,7 @@ from statistics import mean
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from Discordia.GameLogic import Actors, Behavior, Events, GameSpace, Items, Weapons
+from Discordia.GameLogic import Actors, Events, GameSpace, Items, Weapons
 from Discordia.GameLogic.GameSpace import DIRECTION_VECTORS, Town
 from Discordia.Interface.Rendering.Renderer import Renderer
 from Discordia.Interface.WorldAdapter import WorldAdapter, error_text
@@ -417,7 +417,8 @@ def _chase(world: GameSpace.World, npc: Actors.NPC, was: GameSpace.Space):
     if (
         npc.is_dead
         or npc.location is None
-        or not isinstance(npc.brain.current_state, Behavior.Aggressive)
+        or npc.brain.action
+        not in ("Aggressive", "Hunt")  # a machine's state, a raider's last action
         or not world.near_a_player(was)
     ):
         return 0, 0
@@ -698,6 +699,7 @@ def test_a_chasing_npc_that_goes_nowhere_counts_as_stuck():
     npc = Actors.Raider(world, 50, "Hunter")
     world.add_actor(npc, world.space_at(corner.x + 3, corner.y))
     was = npc.location
+    npc.brain.action = "Hunt"  # what it chose this tick
     assert _chase(world, npc, was) == (1, 1), "in sight, didn't move"
     npc.location = world.space_at(corner.x + 2, corner.y)
     assert _chase(world, npc, was) == (1, 0), "closed in"

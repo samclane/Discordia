@@ -2491,7 +2491,7 @@ def test_a_wounded_raider_runs_from_you(adapter, lone_raider):
     )  # open ground two squares every way
     npc = Actors.Raider(world, 50, "Coward")
     world.add_actor(npc, player.location)  # face to face
-    npc.brain.change_state(Behavior.Fleeing())
+    npc.hit_points = 10  # under its flee line, so it retreats
     hit_points = player.hit_points
 
     gaps = []
@@ -2502,6 +2502,31 @@ def test_a_wounded_raider_runs_from_you(adapter, lone_raider):
         gaps.append(npc.location.distance(player.location))
     assert 0 < gaps[0] < gaps[1]
     assert player.hit_points == hit_points
+
+
+@pytest.mark.parametrize(
+    "hit_points, in_sight, chosen",
+    [
+        (50, True, "Hunt"),
+        (10, True, "Retreat"),
+        (50, False, "Wander"),
+        (10, False, "Wander"),
+    ],
+)
+def test_a_raider_brain_picks_the_best_scoring_action(
+    adapter, hit_points, in_sight, chosen
+):
+    world = adapter.world
+    player = adapter.get_player(1)
+    corner = _open_ground(world, 5, 5)
+    player.location = world.space_at(corner.x + 2, corner.y + 2)
+    npc = Actors.Raider(world, 50, "Picker")
+    npc.hit_points = hit_points
+    world.add_actor(npc, world.space_at(corner.x, corner.y + 2))  # two squares west
+    if not in_sight:
+        player.location = None  # nobody to see
+    npc.brain.act(world)
+    assert npc.brain.action == chosen
 
 
 def test_npcs_never_walk_into_unmade_ground():
@@ -3069,7 +3094,7 @@ def test_a_roaming_npc_keeps_its_brain_and_kit_through_a_save(adapter, tmp_path)
     hunter = Actors.Raider(world, 50, "Stalker")
     hunter.quarry = player  # it has already warned them
     coward = Actors.Raider(world, 50, "Coward")
-    coward.brain.change_state(Behavior.Fleeing())
+    coward.brain.action = "Retreat"
     used = Weapons.Ammo9mm()
     used.take(5)
     coward.inventory += [Weapons.Hammer(), used]
@@ -3081,7 +3106,7 @@ def test_a_roaming_npc_keeps_its_brain_and_kit_through_a_save(adapter, tmp_path)
     me = loaded.get_player(1)
     assert hunter.quarry is me
     assert hunter.brain.see(me) is None  # no second "has spotted you"
-    assert isinstance(coward.brain.current_state, Behavior.Fleeing)  # still running
+    assert coward.brain.action == "Retreat"  # still running
     assert [(type(i), getattr(i, "quantity", None)) for i in coward.inventory] == [
         (Weapons.Hammer, None),
         (Weapons.Ammo9mm, used.quantity),
@@ -3096,7 +3121,7 @@ def test_npc_rows_from_before_saved_brains_load_fresh(adapter, tmp_path):
     world.npcs = []
     hunter = Actors.Raider(world, 50, "Stalker")
     hunter.quarry = player
-    hunter.brain.change_state(Behavior.Fleeing())
+    hunter.brain.action = "Retreat"
     world.add_actor(hunter, world.wilds[0])
     path = tmp_path / "old.db"
     database = Database(path)
@@ -3118,26 +3143,26 @@ def test_npc_rows_from_before_saved_brains_load_fresh(adapter, tmp_path):
     migrated.close()
     [npc] = loaded.world.npcs
     assert (npc.name, npc.quarry, list(npc.inventory)) == ("Stalker", None, [])
-    assert isinstance(npc.brain.current_state, Behavior.Aggressive)  # as generated
+    assert npc.brain.action == "Wander"  # as generated
 
 
 def test_a_brain_saved_under_another_version_loads_fresh(adapter, tmp_path):
     world = adapter.world
     world.npcs = []
     hunter = Actors.Raider(world, 50, "Stalker")
-    hunter.brain.change_state(Behavior.Fleeing())
+    hunter.brain.action = "Retreat"
     world.add_actor(hunter, world.wilds[0])
     path = tmp_path / "future.db"
     database = Database(path)
     database.save(adapter)
     database.connection.execute(
         "UPDATE npc SET brain = ?",
-        ('{"version": 999, "action": "Fleeing", "quarry": 1}',),
+        ('{"version": 999, "action": "Retreat", "quarry": 1}',),
     )
     database.connection.commit()
     loaded = database.load()
     database.close()
     assert loaded is not None
     [npc] = loaded.world.npcs
-    assert isinstance(npc.brain.current_state, Behavior.Aggressive)
+    assert npc.brain.action == "Wander"
     assert npc.quarry is None
