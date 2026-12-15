@@ -409,6 +409,8 @@ class TestGeneral(unittest.TestCase):
         connection.execute("ALTER TABLE character DROP COLUMN pet_fed_until")
         connection.execute("ALTER TABLE character DROP COLUMN pet_care")
         connection.execute("ALTER TABLE character DROP COLUMN pet_kind")
+        connection.execute("ALTER TABLE npc DROP COLUMN brain")
+        connection.execute("ALTER TABLE npc DROP COLUMN items")
         connection.execute(
             "PRAGMA user_version = 0"
         )  # an older build never numbered its files
@@ -454,6 +456,10 @@ class TestGeneral(unittest.TestCase):
         }
         connection.execute("UPDATE world SET gen_params = ?", (json.dumps(old),))
         connection.execute("UPDATE character SET x = 3, y = 4, camping = 1")
+        connection.execute(
+            "ALTER TABLE npc DROP COLUMN brain"
+        )  # newer than that version
+        connection.execute("ALTER TABLE npc DROP COLUMN items")
         connection.execute("PRAGMA user_version = 4")  # the version before the move
         connection.commit()
         connection.close()

@@ -81,7 +81,7 @@ rarely. One commit per item, in this order.
 
 - [x] Roaming NPC level from danger: `World.tick` spawns `kind.generate(1)` everywhere, so deep raiders are as weak
   as the ones by the spawn. Use `danger_level` of the spawn square.
-- [ ] Save NPC brains: a `MIGRATIONS` step adds `brain` (JSON: version, action, traits, goal, quarry and grudge by
+- [x] Save NPC brains: a `MIGRATIONS` step adds `brain` (JSON: version, action, traits, goal, quarry and grudge by
   discord id + tick) and `items` (looted kit, as the `store` table keeps shelves) to `npc`. Old rows load fresh.
   Round-trip test in `test_game_logic.py`.
 - [ ] `Behavior.UtilityBrain`: actions with `score(npc, world)` and `act(npc, world)`; the hunt-or-wander branch in
@@ -319,3 +319,7 @@ Hand-rolled parts an existing library already does. Researched 2026-11-03; in th
   `danger_level` (floored at 1), not level 1 everywhere, so deep ones have more hit points and money.
   10 seeds x 2000: within noise (deaths 4.4 -> 5.4, mean level 2.08 -> 1.9; a control drawing the square the same
   way but spawning at level 1 gave 6.1 and 2.28). The bots seldom go past danger 3, so they rarely meet a deep one.
+- 2026-12-15 Save NPC brains: migration step 6 adds `brain` and `items` to `npc`. The brain is JSON (`BRAIN_VERSION`
+  1: what it's doing, Aggressive or Fleeing, and its quarry by discord id), so a restart no longer turns a fleeing
+  raider back on you or has a hunting one warn you twice; kit saves like a store shelf. Old rows and other versions
+  load fresh. Traits, goal and grudges join the JSON with the steps that add them.
