@@ -35,7 +35,7 @@ args pass through). Dependencies live in `pyproject.toml` + `uv.lock` (`uv add <
 - `Discordia/Interface/`
   - `WorldAdapter.py` the only thing Discord and renderers touch: discord member id <-> PlayerCharacter, move/attack/look.
   - `DiscordInterface.py` slash commands as a Cog. Commands queue an *order*; `tick()` runs them and `World.tick()` in lockstep on the bot loop (no locks). NPC hits are DM'd.
-  - `Database.py` SQLite save: world = seed + gen params (map is regenerated) + clock (`World.ticks`, run on by the downtime at load), characters + items by class path, `GuildSettings` per Discord server as JSON, NPCs, and the shelves of stores anyone has traded with.
+  - `Database.py` SQLite save: world = seed + gen params (map is regenerated) + clock (`World.ticks`, run on by the downtime at load), characters + items by class path, `GuildSettings` per Discord server as JSON, NPCs (with their brain as versioned JSON and their kit), and the shelves of stores anyone has traded with.
     A schema change goes in `SCHEMA` and as a new step at the end of `MIGRATIONS` (`PRAGMA user_version`).
   - `Rendering/Renderer.py` Pillow renderer (cached chunk PNGs, player views). Terrain is autotiled from quarters of
     Kenney's RPG Urban sheet (`Sprites/Terrain/`, CC0) using `Terrain.neighbours`; `BLOCKS` maps terrain to sheet blocks.

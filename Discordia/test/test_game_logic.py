@@ -39,6 +39,7 @@ from Discordia.GameLogic.Items import (
     EquipmentSet,
     MainHandEquipment,
 )
+from Discordia.Interface.Database import MIGRATIONS, Database
 from Discordia.Interface.WorldAdapter import (
     AlreadyRegisteredException,
     attack_text,
@@ -3046,3 +3047,97 @@ def test_hideout_rooms_open_with_its_levels(adapter):
     assert "Level 12 opens a map room" in adapter.hideout_text(player)
     player.hideout_level = 12
     assert "a map room" in adapter.hideout_text(player)
+
+
+# --- Saved NPC brains -----------------------------------------------------------------------------
+
+
+def _save_and_load(adapter: WorldAdapter, path: Path) -> WorldAdapter:
+    database = Database(path)
+    database.save(adapter)
+    database.close()
+    database = Database(path)
+    loaded = database.load()
+    database.close()
+    assert loaded is not None
+    return loaded
+
+
+def test_a_roaming_npc_keeps_its_brain_and_kit_through_a_save(adapter, tmp_path):
+    world, player = adapter.world, adapter.get_player(1)
+    world.npcs = []
+    hunter = Actors.Raider(world, 50, "Stalker")
+    hunter.quarry = player  # it has already warned them
+    coward = Actors.Raider(world, 50, "Coward")
+    coward.brain.change_state(Behavior.Fleeing())
+    used = Weapons.Ammo9mm()
+    used.take(5)
+    coward.inventory += [Weapons.Hammer(), used]
+    for npc, square in zip((hunter, coward, Actors.Warlord.generate()), world.wilds):
+        world.add_actor(npc, square)
+
+    loaded = _save_and_load(adapter, tmp_path / "brains.db")
+    hunter, coward, warlord = loaded.world.npcs
+    me = loaded.get_player(1)
+    assert hunter.quarry is me
+    assert hunter.brain.see(me) is None  # no second "has spotted you"
+    assert isinstance(coward.brain.current_state, Behavior.Fleeing)  # still running
+    assert [(type(i), getattr(i, "quantity", None)) for i in coward.inventory] == [
+        (Weapons.Hammer, None),
+        (Weapons.Ammo9mm, used.quantity),
+    ]
+    assert coward.quarry is None
+    assert isinstance(warlord.brain.current_state, Behavior.Aggressive)
+    assert warlord.brain.current_state.flee_at == 0  # still never flees
+
+
+def test_npc_rows_from_before_saved_brains_load_fresh(adapter, tmp_path):
+    world, player = adapter.world, adapter.get_player(1)
+    world.npcs = []
+    hunter = Actors.Raider(world, 50, "Stalker")
+    hunter.quarry = player
+    hunter.brain.change_state(Behavior.Fleeing())
+    world.add_actor(hunter, world.wilds[0])
+    path = tmp_path / "old.db"
+    database = Database(path)
+    database.save(adapter)
+    # Back the way the build before the brain columns left it.
+    database.connection.execute("ALTER TABLE npc DROP COLUMN brain")
+    database.connection.execute("ALTER TABLE npc DROP COLUMN items")
+    database.connection.execute(f"PRAGMA user_version = {len(MIGRATIONS) - 1}")
+    database.connection.commit()
+    database.close()
+
+    migrated = Database(path)
+    assert migrated.connection.execute("PRAGMA user_version").fetchone()[0] == len(
+        MIGRATIONS
+    )
+    loaded = migrated.load()
+    assert loaded is not None
+    migrated.save(loaded)  # and the save path writes the new columns
+    migrated.close()
+    [npc] = loaded.world.npcs
+    assert (npc.name, npc.quarry, list(npc.inventory)) == ("Stalker", None, [])
+    assert isinstance(npc.brain.current_state, Behavior.Aggressive)  # as generated
+
+
+def test_a_brain_saved_under_another_version_loads_fresh(adapter, tmp_path):
+    world = adapter.world
+    world.npcs = []
+    hunter = Actors.Raider(world, 50, "Stalker")
+    hunter.brain.change_state(Behavior.Fleeing())
+    world.add_actor(hunter, world.wilds[0])
+    path = tmp_path / "future.db"
+    database = Database(path)
+    database.save(adapter)
+    database.connection.execute(
+        "UPDATE npc SET brain = ?",
+        ('{"version": 999, "action": "Fleeing", "quarry": 1}',),
+    )
+    database.connection.commit()
+    loaded = database.load()
+    database.close()
+    assert loaded is not None
+    [npc] = loaded.world.npcs
+    assert isinstance(npc.brain.current_state, Behavior.Aggressive)
+    assert npc.quarry is None

@@ -5,8 +5,8 @@ The map is *not* stored: a World is fully reproducible from its seed, so the wor
 generation parameters and `load()` re-generates an identical map. Only the state that can't be re-derived --
 characters, where they're standing, what they're carrying, each Discord server's settings -- gets rows.
 
-The NPCs roaming the map are saved (who, where, how hurt); the ones inside wilds events aren't, since the events
-themselves restock on a square's next visit.
+The NPCs roaming the map are saved (who, where, how hurt, what they're doing and carrying); the ones inside wilds
+events aren't, since the events themselves restock on a square's next visit.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from Discordia.GameLogic import Actors, GameSpace
+from Discordia.GameLogic import Actors, Behavior, GameSpace
 from Discordia.GameLogic.Items import Ammo, Equipment, EquipmentSet
 from Discordia.GameLogic.Procedural import WorldGenerationParameters
 from Discordia.Interface.WorldAdapter import GuildSettings, WorldAdapter
@@ -85,7 +85,9 @@ CREATE TABLE IF NOT EXISTS npc (
     hit_points_max  INTEGER NOT NULL,
     currency        INTEGER NOT NULL,
     x               INTEGER NOT NULL,
-    y               INTEGER NOT NULL
+    y               INTEGER NOT NULL,
+    brain           TEXT,  -- JSON from _npc_brain; NULL in rows from before brains were saved, which load fresh
+    items           TEXT    NOT NULL DEFAULT '[]'  -- its kit, JSON like a store row's items
 );
 
 CREATE TABLE IF NOT EXISTS store (
@@ -143,6 +145,40 @@ def _restore_item(class_path: str, state: str | None) -> Equipment:
         elif key in ITEM_STATE:
             setattr(item, key, value)
     return item
+
+
+# NPC.brain as saved. Bump BRAIN_VERSION when the shape changes: a brain saved under another version (or none, from
+# before brains were saved) loads fresh, as a new NPC's would. _BRAIN_ACTIONS: what it's doing, by name.
+BRAIN_VERSION = 1
+_BRAIN_ACTIONS = {"Aggressive": Behavior.Aggressive, "Fleeing": Behavior.Fleeing}
+
+
+def _npc_brain(npc: Actors.NPC, discord_ids: dict[int, int]) -> str:
+    """`discord_ids`: id() of each registered character -> its discord id, since a saved quarry has to outlive
+    the PlayerCharacter object it pointed at."""
+    return json.dumps(
+        {
+            "version": BRAIN_VERSION,
+            "action": type(npc.brain.current_state).__name__,
+            "quarry": discord_ids.get(id(npc.quarry)),
+        }
+    )
+
+
+def _restore_brain(
+    npc: Actors.NPC, saved: str | None, players: dict[int, Actors.PlayerCharacter]
+):
+    """Put back what `npc` was doing and who it was after, so a restart doesn't turn a fleeing raider back on
+    you or have a hunting one warn you a second time. `players`: discord id -> character.
+    """
+    brain = json.loads(saved or "null")
+    if not isinstance(brain, dict) or brain.get("version") != BRAIN_VERSION:
+        return  # older or missing: a fresh brain, as generated
+    action = _BRAIN_ACTIONS.get(brain.get("action"))
+    # Already in it, keep the one it has: a Warlord's Aggressive is tuned never to flee.
+    if action is not None and not isinstance(npc.brain.current_state, action):
+        npc.brain.change_state(action())
+    npc.quarry = players.get(brain.get("quarry"))
 
 
 def _class_path(obj) -> str:
@@ -217,6 +253,13 @@ def _reroll_terrain(connection: sqlite3.Connection):
     )
 
 
+def _add_npc_brains(connection: sqlite3.Connection):
+    """Roaming NPCs keep what they're doing and carrying (2026-12-15). Rows from before get a NULL brain, so they
+    load fresh, and no kit."""
+    connection.execute("ALTER TABLE npc ADD COLUMN brain TEXT")
+    connection.execute("ALTER TABLE npc ADD COLUMN items TEXT NOT NULL DEFAULT '[]'")
+
+
 # How a save file catches up with SCHEMA: MIGRATIONS[n] takes a file at PRAGMA user_version n to n + 1. CREATE TABLE
 # IF NOT EXISTS leaves an existing table alone, so a schema change goes in SCHEMA (for new files, which start at
 # the last version) and as a new step at the end of this list (for old ones). A step may rewrite data too.
@@ -230,6 +273,7 @@ MIGRATIONS = [
         "ALTER TABLE character ADD COLUMN pet_kind TEXT NOT NULL DEFAULT 'goat'"
     ),
     _reroll_terrain,
+    _add_npc_brains,
 ]
 
 
@@ -283,6 +327,7 @@ class Database:
         adapter = WorldAdapter(world)
         for character_row in self.connection.execute("SELECT * FROM character"):
             self._load_character(adapter, character_row)
+        players = dict(adapter.iter_registered())
         for npc_row in self.connection.execute("SELECT * FROM npc"):
             npc = _resolve(npc_row["class_path"], Actors.NPC)(
                 None,
@@ -291,7 +336,11 @@ class Database:
                 _resolve(npc_row["body_path"], Actors.BodyType)(),
             )
             npc.hit_points, npc.currency = npc_row["hit_points"], npc_row["currency"]
+            npc.inventory.extend(
+                _restore_item(*entry) for entry in json.loads(npc_row["items"])
+            )
             world.add_actor(npc, world.space_at(npc_row["x"], npc_row["y"]))
+            _restore_brain(npc, npc_row["brain"], players)
         for store_row in self.connection.execute("SELECT * FROM store"):
             town = world.space_at(store_row["x"], store_row["y"])
             if isinstance(
@@ -410,9 +459,13 @@ class Database:
             for discord_id, character in adapter.iter_registered():
                 self._save_character(discord_id, character)
             self.connection.execute("DELETE FROM npc")
+            discord_ids = {
+                id(character): discord_id
+                for discord_id, character in adapter.iter_registered()
+            }
             self.connection.executemany(
-                "INSERT INTO npc (class_path, body_path, name, hit_points, hit_points_max, currency, x, y)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO npc (class_path, body_path, name, hit_points, hit_points_max, currency, x, y, brain,"
+                " items) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         _class_path(npc),
@@ -423,6 +476,10 @@ class Database:
                         npc.currency,
                         npc.location.x,
                         npc.location.y,
+                        _npc_brain(npc, discord_ids),
+                        json.dumps(
+                            [[_class_path(i), _item_state(i)] for i in npc.inventory]
+                        ),
                     )
                     for npc in world.npcs
                     if not npc.is_dead  # a kill despawns it, but it stays listed until the next tick
