@@ -87,7 +87,7 @@ rarely. One commit per item, in this order.
 - [x] `Behavior.UtilityBrain`: actions with `score(npc, world)` and `act(npc, world)`; the hunt-or-wander branch in
   `World.tick` becomes `npc.brain.act(world)`. Hunt, retreat and wander only, matching today's play: 10 seeds x
   2000 ticks should match `sim_history` within noise. Animals keep `Fleeing`, Warlords `Aggressive`.
-- [ ] Traits and grudges: aggression, greed and caution rolled 0-1 at spawn weight the scores. A raider that
+- [x] Traits and grudges: aggression, greed and caution rolled 0-1 at spawn weight the scores. A raider that
   retreats remembers who hurt it and, healed, scores hunting them higher. Metric: grudges that came back.
 - [ ] Ambush and regroup: with no prey, a raider waits in ruins beside a road or a stocked cache; hurt or
   outgunned, it steps toward another raider. No free first hit (an open question). Metric: ambushes sprung.
@@ -327,3 +327,9 @@ Hand-rolled parts an existing library already does. Researched 2026-11-03; in th
   Hunt (prey in sight) and Wander, and do the best; `World.tick` calls `npc.brain.act(world)` for every NPC, the
   old machines too. The save keeps the action's name. 10 seeds x 2000: identical to the step before (deaths 5.4,
   mean level 1.9, worth 429.6). Hunt doesn't weigh the odds yet; traits do that next.
+- 2026-12-15 Traits and grudges: a raider rolls aggression, greed and caution (0-1). Hunt now weighs the odds (its
+  hit points against yours, plus half of aggression minus caution), so a runt often lets a veteran pass; caution
+  moves the flee line between 12% and 38%. A raider that backs off holds a grudge against whoever hurt it, heals
+  1% a tick while awake (`NPC_HEAL_SHARE`), and at `RALLY_AT` 75% hunts them first: "X is back for you". Greed
+  waits for piles (step 6). Traits, grudge and retreating save in the brain JSON. 10 seeds x 2000: deaths
+  5.4 -> 6.7, chase steps 168 -> 473, 27 grudges came back per run; with healing off, deaths 5.9 and none.

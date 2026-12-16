@@ -446,6 +446,7 @@ def simulate(
     ]
     rows = []
     chases = stuck = 0  # NPC chase steps so far, and those that went nowhere
+    grudges_back = 0  # raiders that healed and came back for whoever drove them off
     faulthandler.dump_traceback_later(HANG, exit=True)
     try:
         for tick in range(ticks):
@@ -487,6 +488,7 @@ def simulate(
             }
             npcs_were = {npc: npc.location for npc in world.npcs}
             for event in world.tick():  # what the cog would DM
+                grudges_back += " is back for you, " in (event.text or "")
                 if event.target in by_character:
                     by_character[event.target].setdefault("world", []).append(
                         event.text
@@ -506,6 +508,7 @@ def simulate(
                     "chunks": len(world.loaded_chunks()),
                     "npc_chases": chases,
                     "npc_chases_stuck": stuck,
+                    "npc_grudges_back": grudges_back,
                 }
                 row["anomalies"] = anomalies(row)
                 if row["order_seconds"] > SLOW_ORDER:
@@ -659,6 +662,7 @@ def metrics(rows: List[dict]) -> Dict[str, float]:
         "npc chase steps stuck (share)": round(
             rows[-1]["npc_chases_stuck"] / max(rows[-1]["npc_chases"], 1), 3
         ),
+        "npc grudges that came back": rows[-1]["npc_grudges_back"],
         "chunks explored": rows[-1]["chunks"],
         "slowest order (s)": round(max(r["order_seconds"] for r in rows), 3),
     }

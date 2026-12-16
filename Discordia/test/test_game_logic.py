@@ -2102,13 +2102,19 @@ def lone_raider(monkeypatch):
     monkeypatch.setattr(GameSpace, "WILDS_PER_RAIDER", 10**9)
 
 
+def _even_tempered(raider):
+    """Middling aggression and caution, so the raider's rolled traits don't decide what a test sees."""
+    raider.brain.aggression = raider.brain.caution = 0.5
+    return raider
+
+
 def test_a_raider_that_spots_you_closes_in_and_warns_you_once(adapter, lone_raider):
     world = adapter.world
     player = adapter.get_player(1)
     sight = GameSpace.NPC_SIGHT
     corner = _open_ground(world, sight + 1)
     player.location = corner
-    npc = Actors.Raider(world, 50, "Stalker")
+    npc = _even_tempered(Actors.Raider(world, 50, "Stalker"))
     world.add_actor(npc, world.space_at(corner.x + sight, corner.y))
 
     [warning] = [e for e in world.tick() if e.target is player]
@@ -2458,7 +2464,7 @@ def test_a_raider_does_not_see_past_its_sight(adapter, lone_raider):
     player = adapter.get_player(1)
     corner = _open_ground(world, GameSpace.NPC_SIGHT + 2)
     player.location = corner
-    npc = Actors.Raider(world, 50, "Shortsighted")
+    npc = _even_tempered(Actors.Raider(world, 50, "Shortsighted"))
     world.add_actor(npc, world.space_at(corner.x + GameSpace.NPC_SIGHT + 1, corner.y))
 
     assert [e for e in world.tick() if e.target is player] == []
@@ -2489,7 +2495,7 @@ def test_a_wounded_raider_runs_from_you(adapter, lone_raider):
     player.location = world.space_at(
         corner.x + 2, corner.y + 2
     )  # open ground two squares every way
-    npc = Actors.Raider(world, 50, "Coward")
+    npc = _even_tempered(Actors.Raider(world, 50, "Coward"))
     world.add_actor(npc, player.location)  # face to face
     npc.hit_points = 10  # under its flee line, so it retreats
     hit_points = player.hit_points
@@ -2520,13 +2526,62 @@ def test_a_raider_brain_picks_the_best_scoring_action(
     player = adapter.get_player(1)
     corner = _open_ground(world, 5, 5)
     player.location = world.space_at(corner.x + 2, corner.y + 2)
-    npc = Actors.Raider(world, 50, "Picker")
+    npc = _even_tempered(Actors.Raider(world, 50, "Picker"))
     npc.hit_points = hit_points
     world.add_actor(npc, world.space_at(corner.x, corner.y + 2))  # two squares west
     if not in_sight:
         player.location = None  # nobody to see
     npc.brain.act(world)
     assert npc.brain.action == chosen
+
+
+@pytest.mark.parametrize(
+    "aggression, caution, chosen", [(1, 0, "Hunt"), (0, 1, "Wander")]
+)
+def test_a_raider_weighs_its_odds_by_temper(adapter, aggression, caution, chosen):
+    """A 10 hit point raider against a fresh character: the bold one comes anyway, the careful one lets them be."""
+    world = adapter.world
+    player = adapter.get_player(1)
+    corner = _open_ground(world, 5)
+    player.location = corner
+    npc = Actors.Raider(world, 10, "Runt")
+    npc.brain.aggression, npc.brain.caution = aggression, caution
+    world.add_actor(npc, world.space_at(corner.x + 3, corner.y))
+    assert npc.hit_points < player.hit_points / 4  # long odds
+    npc.brain.act(world)
+    assert npc.brain.action == chosen
+
+
+def test_a_raider_you_drove_off_heals_and_comes_back_for_you(adapter, lone_raider):
+    world = adapter.world
+    adapter.register_player(2, "Bystander")
+    player, bystander = adapter.get_player(1), adapter.get_player(2)
+    corner = _open_ground(world, 5)
+    player.location = world.space_at(corner.x + 4, corner.y)
+    bystander.location = world.space_at(
+        corner.x + 2, corner.y
+    )  # nearer, but not who hurt it
+    npc = _even_tempered(Actors.Raider(world, 50, "Grudge"))
+    world.add_actor(npc, corner)
+    npc.hit_points = 5
+
+    assert npc.brain.update(player) is None  # disengages from the fight
+    assert npc.brain.grudge is player and npc.brain.grudge_tick == world.ticks
+    news, actions = [], []
+    for _ in range(60):
+        npc.location = corner  # hold it still, so only its mind changes
+        news += [e.text for e in npc.brain.act(world)]
+        actions.append(npc.brain.action)
+        if news:
+            break
+    healed_at = actions.index("Hunt")
+    assert set(actions[:healed_at]) == {"Retreat"}  # backs off until healed
+    assert npc.hit_points >= npc.hit_points_max * Behavior.RALLY_AT
+    assert news == ["Grudge is back for you, 4 squares to the west."]
+    assert npc.quarry is player  # past the bystander
+    npc.location = player.location
+    npc.brain.update(player)
+    assert npc.brain.grudge is None  # paid back
 
 
 def test_npcs_never_walk_into_unmade_ground():
@@ -3095,6 +3150,10 @@ def test_a_roaming_npc_keeps_its_brain_and_kit_through_a_save(adapter, tmp_path)
     hunter.quarry = player  # it has already warned them
     coward = Actors.Raider(world, 50, "Coward")
     coward.brain.action = "Retreat"
+    coward.hit_points = 20  # healing, not yet back to RALLY_AT
+    coward.brain.retreating = True
+    coward.brain.aggression, coward.brain.greed, coward.brain.caution = 0.1, 0.2, 0.3
+    coward.brain.grudge, coward.brain.grudge_tick = player, 7
     used = Weapons.Ammo9mm()
     used.take(5)
     coward.inventory += [Weapons.Hammer(), used]
@@ -3107,6 +3166,13 @@ def test_a_roaming_npc_keeps_its_brain_and_kit_through_a_save(adapter, tmp_path)
     assert hunter.quarry is me
     assert hunter.brain.see(me) is None  # no second "has spotted you"
     assert coward.brain.action == "Retreat"  # still running
+    assert coward.brain.hurt and coward.hit_points == 20
+    assert (coward.brain.aggression, coward.brain.greed, coward.brain.caution) == (
+        0.1,
+        0.2,
+        0.3,
+    )
+    assert coward.brain.grudge is me and coward.brain.grudge_tick == 7
     assert [(type(i), getattr(i, "quantity", None)) for i in coward.inventory] == [
         (Weapons.Hammer, None),
         (Weapons.Ammo9mm, used.quantity),
