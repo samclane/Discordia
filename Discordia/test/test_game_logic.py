@@ -2552,6 +2552,82 @@ def test_a_raider_weighs_its_odds_by_temper(adapter, aggression, caution, chosen
     assert npc.brain.action == chosen
 
 
+def _plain_block(world, size):
+    """A size x size block of open paving, none of it ruins or road, and its top-left square."""
+    corner = _open_ground(world, size, size)
+    for i in range(size):
+        for j in range(size):
+            world.space_at(corner.x + i, corner.y + j).terrain = GameSpace.SandTerrain()
+    return corner
+
+
+def test_a_cautious_raider_lies_in_wait_by_a_road_and_jumps_out(
+    adapter, lone_raider, monkeypatch
+):
+    world = adapter.world
+    monkeypatch.setattr(world, "stocked_caches", lambda: [])
+    player = adapter.get_player(1)
+    player.location = None  # nobody about yet
+    corner = _plain_block(world, 13)
+    x, y = corner.x + 6, corner.y + 6
+    spot = world.space_at(x, y)
+    spot.terrain = GameSpace.RuinsTerrain()
+    world.space_at(x + 1, y).terrain = GameSpace.RoadTerrain()
+    npc = Actors.Raider(world, 50, "Vex")
+    npc.brain.aggression = npc.brain.caution = 1
+    world.add_actor(npc, world.space_at(x + 3, y))
+
+    for _ in range(4):
+        assert npc.brain.act(world) == []
+        assert npc.brain.action == "Ambush"
+    assert npc.location is spot  # walked to the ruins, and waits there
+
+    player.location = world.space_at(x - 4, y)  # in sight, not yet in reach
+    assert npc.brain.act(world) == [] and npc.brain.action == "Ambush"
+    assert npc.location is spot
+    assert "Vex" not in adapter.look_text(player)  # hidden in the ruins
+    player.location = world.space_at(x - 2, y)
+    [news] = npc.brain.act(world)
+    assert news.text == "Vex jumps out of the ruins, 2 squares to the east."
+    assert "Vex (raider)" in adapter.look_text(player)
+
+
+def test_a_hurt_raider_falls_back_on_another(adapter, lone_raider):
+    world = adapter.world
+    adapter.get_player(1).location = None
+    corner = _plain_block(world, 6)
+    hurt = _even_tempered(Actors.Raider(world, 50, "Limp"))
+    friend = Actors.Raider(world, 50, "Pal")
+    world.add_actor(hurt, corner)
+    world.add_actor(friend, world.space_at(corner.x + 4, corner.y))
+    hurt.hit_points = 5
+    hurt.brain.act(world)
+    assert hurt.brain.action == "Regroup"
+    assert hurt.location.x == corner.x + 1
+
+
+def test_outgunned_raiders_band_together_and_hunt_as_a_pack(adapter, lone_raider):
+    world = adapter.world
+    player = adapter.get_player(1)
+    corner = _plain_block(world, 8)
+    player.location = corner
+    first = _even_tempered(Actors.Raider(world, 20, "One"))
+    second = _even_tempered(Actors.Raider(world, 20, "Two"))
+    world.add_actor(first, world.space_at(corner.x + 4, corner.y))
+    world.add_actor(second, world.space_at(corner.x + 7, corner.y))
+    assert (
+        Behavior._odds(first, world, player)
+        < Behavior.OUTGUNNED
+        <= 40 / (40 + player.hit_points)
+    )
+    first.brain.act(world)
+    assert first.brain.action == "Regroup"  # alone it won't take them on
+    assert first.location.x == corner.x + 5
+    second.location = world.space_at(corner.x + 6, corner.y)  # side by side now
+    first.brain.act(world)
+    assert first.brain.action == "Hunt"
+
+
 def test_a_raider_you_drove_off_heals_and_comes_back_for_you(adapter, lone_raider):
     world = adapter.world
     adapter.register_player(2, "Bystander")

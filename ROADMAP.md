@@ -89,7 +89,7 @@ rarely. One commit per item, in this order.
   2000 ticks should match `sim_history` within noise. Animals keep `Fleeing`, Warlords `Aggressive`.
 - [x] Traits and grudges: aggression, greed and caution rolled 0-1 at spawn weight the scores. A raider that
   retreats remembers who hurt it and, healed, scores hunting them higher. Metric: grudges that came back.
-- [ ] Ambush and regroup: with no prey, a raider waits in ruins beside a road or a stocked cache; hurt or
+- [x] Ambush and regroup: with no prey, a raider waits in ruins beside a road or a stocked cache; hurt or
   outgunned, it steps toward another raider. No free first hit (an open question). Metric: ambushes sprung.
 - [ ] Raiders loot death piles: with a pile in sight and nobody close, walk to it and take the most valuable items
   it can carry into its inventory (killing it gets them back). DM the pile's owner where it is. Metrics: piles
@@ -333,3 +333,9 @@ Hand-rolled parts an existing library already does. Researched 2026-11-03; in th
   1% a tick while awake (`NPC_HEAL_SHARE`), and at `RALLY_AT` 75% hunts them first: "X is back for you". Greed
   waits for piles (step 6). Traits, grudge and retreating save in the brain JSON. 10 seeds x 2000: deaths
   5.4 -> 6.7, chase steps 168 -> 473, 27 grudges came back per run; with healing off, deaths 5.9 and none.
+- 2026-12-16 Ambush and regroup: with nobody in sight, a raider may walk to ruins within 3 squares beside a road or
+  a stocked cache and wait there (0.2 x caution, so the cautious do), hidden from `/look`, until a player comes
+  within 2 squares: "X jumps out of the ruins". No free first hit. Hurt with nobody in sight, or outgunned (under
+  a third of the odds), it steps toward the nearest raider within sight; raiders a square apart pool their hit
+  points in the odds, so a pair hunts what one alone wouldn't. 10 seeds x 2000: deaths 6.7 -> 7.3, worth 441 ->
+  372, chase steps 473 -> 350, 3.6 ambushes sprung per run. The web map still draws an ambusher.

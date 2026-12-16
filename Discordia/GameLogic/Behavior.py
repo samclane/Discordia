@@ -20,6 +20,13 @@ RALLY_AT = 0.75
 NPC_HEAL_SHARE = 0.01
 # How much more a raider wants to hunt the player it holds a grudge against.
 GRUDGE_BONUS = 0.3
+# Ambush: a raider with nobody in sight looks this many squares around for ruins beside a road or a stocked cache,
+# and lying in wait there lets a player come this close before it jumps out. No free first hit (ROADMAP).
+AMBUSH_RANGE = 3
+AMBUSH_REACH = 2
+# Regroup: a hurt raider, or one whose pack has under this share of the odds (its hit points and those of the
+# raiders a square or less away, against the prey's), steps toward another raider within NPC_SIGHT.
+OUTGUNNED = 1 / 3
 
 
 class State(ABC):
@@ -163,10 +170,10 @@ class Fleeing(State):
 
 # --- The utility brain: roaming raiders ---------------------------------------------------------------------------
 # Each tick a raider scores every action and does the best one (the first, on a tie). Its traits, rolled 0 to 1 when
-# it's made, weight the scores: aggression and caution how much it likes its odds and where its flee line sits; greed
-# waits for death piles to go for. Once hurt it backs off and heals, holding a grudge against whoever hurt it, and
-# healed it hunts them first. Later steps add actions (ambush, regroup, scavenge). The fight with a player on its
-# square stays update(): hit, or disengage when hurt.
+# it's made, weight the scores: aggression and caution how much it likes its odds and where its flee line sits, and
+# caution how much it likes an ambush; greed waits for death piles to go for. Once hurt it backs off (or regroups
+# with another raider) and heals, holding a grudge against whoever hurt it, and healed it hunts them first. Later
+# steps add scavenging. The fight with a player on its square stays update(): hit, or disengage when hurt.
 
 
 class Action(ABC):
@@ -188,27 +195,151 @@ class Action(ABC):
         return []
 
 
+def _squares(a: GameSpace.Space, b: GameSpace.Space) -> int:
+    return max(abs(a.x - b.x), abs(a.y - b.y))
+
+
+def _odds(npc: "Actors.NPC", world: GameSpace.World, prey) -> float:
+    """Its pack's hit points against the prey's, 0.5 when even. The pack is itself and every raider a square or
+    less away, so raiders that regrouped hunt together."""
+    pack = sum(
+        n.hit_points
+        for n in world.npcs
+        if isinstance(n.brain, UtilityBrain)
+        and not n.is_dead
+        and n.location is not None
+        and _squares(n.location, npc.location) <= 1
+    )
+    return pack / max(1, pack + prey.hit_points)
+
+
+def _loaded(world: GameSpace.World, x: int, y: int) -> Optional[GameSpace.Space]:
+    """The square at (x, y) if its chunk is loaded, else None: NPCs never make map."""
+    if not (0 <= x < world.width and 0 <= y < world.height):
+        return None
+    rows = world.loaded_chunk(x // GameSpace.CHUNK_SIZE, y // GameSpace.CHUNK_SIZE)
+    return (
+        None
+        if rows is None
+        else rows[y % GameSpace.CHUNK_SIZE][x % GameSpace.CHUNK_SIZE]
+    )
+
+
+def _ambush_spot(
+    world: GameSpace.World, here: GameSpace.Space
+) -> Optional[GameSpace.Space]:
+    """The nearest ruins within AMBUSH_RANGE beside a road or a stocked cache, if any: cover where people pass."""
+    caches = [(c.x, c.y) for c in world.stocked_caches()]
+
+    def beside_traffic(s: GameSpace.Space) -> bool:
+        if any(abs(s.x - x) <= 1 and abs(s.y - y) <= 1 for x, y in caches):
+            return True
+        return any(
+            (n := _loaded(world, s.x + dx, s.y + dy)) is not None
+            and isinstance(n.terrain, GameSpace.RoadTerrain)
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+        )
+
+    spots = [
+        s
+        for dx in range(-AMBUSH_RANGE, AMBUSH_RANGE + 1)
+        for dy in range(-AMBUSH_RANGE, AMBUSH_RANGE + 1)
+        if (s := _loaded(world, here.x + dx, here.y + dy)) is not None
+        and isinstance(s.terrain, GameSpace.RuinsTerrain)
+        and not isinstance(s, GameSpace.Town)
+        and beside_traffic(s)
+    ]
+    return min(spots, key=lambda s: (_squares(s, here), s.x, s.y), default=None)
+
+
 class Hunt(Action):
     """Prey in sight, fit to fight and liking its odds: close in, warning them the first time.
 
-    The odds are its hit points against the prey's (0.5 when even), nudged up by aggression and down by caution, so
-    a lone level-1 raider mostly lets a veteran walk past; under Wander's 0.1, it doesn't bother. A grudge adds
-    GRUDGE_BONUS."""
+    The odds (_odds) are nudged up by aggression and down by caution, so a lone level-1 raider mostly lets a
+    veteran walk past; under Wander's 0.1, it doesn't bother. A grudge adds GRUDGE_BONUS.
+    """
 
     def score(self, npc, world, prey):
         brain = npc.brain
         if prey is None or brain.hurt:
             return 0.0
-        odds = npc.hit_points / max(1, npc.hit_points + prey.hit_points)
-        score = odds + (brain.aggression - brain.caution) / 2
+        score = _odds(npc, world, prey) + (brain.aggression - brain.caution) / 2
         if prey is brain.grudge:
             score += GRUDGE_BONUS
         return min(1.0, max(0.0, score))
 
     def act(self, npc, world, prey):
-        back = prey is npc.brain.grudge
-        warning = _hunt(npc, prey, "is back for you" if back else "has spotted you")
+        if prey is npc.brain.grudge:
+            news = "is back for you"
+        elif npc.brain.was == "Ambush":
+            news = "jumps out of the ruins"
+        else:
+            news = "has spotted you"
+        warning = _hunt(npc, prey, news)
         return [_warn(npc, prey, warning)] if warning else []
+
+
+class Ambush(Action):
+    """Lie in wait in ruins beside a road or a stocked cache (_ambush_spot), where players can't spot it, until
+    someone walks within AMBUSH_REACH; then Hunt springs it. The cautious like it, over wandering and over a chase
+    from afar: it holds while caution outscores the hunt."""
+
+    def score(self, npc, world, prey):
+        brain = npc.brain
+        brain.spot = None
+        if brain.hurt:
+            return 0.0
+        if prey is None:
+            brain.spot = _ambush_spot(world, npc.location)
+            return 0.2 * brain.caution if brain.spot is not None else 0.0
+        if (
+            brain.was == "Ambush"
+            and _squares(npc.location, prey.location) > AMBUSH_REACH
+            and _ambush_spot(world, npc.location) is npc.location
+        ):
+            brain.spot = npc.location
+            return brain.caution
+        return 0.0
+
+    def act(self, npc, world, prey):
+        npc.quarry = None  # out of sight now, so springing it is news
+        if npc.brain.spot is not npc.location:
+            npc.step(npc.brain.spot)
+        return []
+
+
+class Regroup(Action):
+    """Hurt with nobody in sight, or outgunned (OUTGUNNED): step toward the nearest other raider within NPC_SIGHT,
+    to heal beside it or hunt as a pack."""
+
+    def score(self, npc, world, prey):
+        brain = npc.brain
+        brain.friend = min(
+            (
+                n
+                for n in world.npcs
+                if n is not npc
+                and isinstance(n.brain, UtilityBrain)
+                and not n.is_dead
+                and n.location is not None
+                and _squares(n.location, npc.location) <= GameSpace.NPC_SIGHT
+            ),
+            key=lambda n: _squares(n.location, npc.location),
+            default=None,
+        )
+        if brain.friend is None:
+            return 0.0
+        if brain.hurt:
+            return 0.5 if prey is None else 0.0
+        if prey is not None and _odds(npc, world, prey) < OUTGUNNED:
+            return 0.3
+        return 0.0
+
+    def act(self, npc, world, prey):
+        if _squares(npc.brain.friend.location, npc.location) > 1:
+            npc.step(npc.brain.friend.location)
+        return []
 
 
 class Retreat(Action):
@@ -239,7 +370,7 @@ class UtilityBrain:
     `grudge` is the player who last drove it off, and `grudge_tick` when (World.ticks; None outside a world).
     """
 
-    ACTIONS = (Retreat(), Hunt(), Wander())
+    ACTIONS = (Retreat(), Hunt(), Regroup(), Ambush(), Wander())
 
     def __init__(self, owner: "Actors.NPC"):
         self.owner = owner
@@ -248,6 +379,10 @@ class UtilityBrain:
         self.retreating = False  # backing off since it crossed its flee line, until healed to RALLY_AT
         self.grudge: Optional["Actors.PlayerCharacter"] = None
         self.grudge_tick: Optional[int] = None
+        self.was = self.action  # last tick's action: Hunt springs an Ambush
+        # Set while scoring, for act() the same tick: where to lie in wait, and who to regroup with.
+        self.spot: Optional[GameSpace.Space] = None
+        self.friend: Optional["Actors.NPC"] = None
 
     @property
     def flee_at(self) -> float:
@@ -272,6 +407,7 @@ class UtilityBrain:
             (p for p in seen if p is self.grudge),
             min(seen, key=lambda p: npc.location.distance(p.location), default=None),
         )
+        self.was = self.action
         best = max(self.ACTIONS, key=lambda a: a.score(npc, world, prey))
         self.action = type(best).__name__
         return best.act(npc, world, prey)
