@@ -26,6 +26,7 @@ from Discordia.GameLogic.GameSpace import (
     Wilds,
     Direction,
     PlayerActionResponse,
+    RuinsTerrain,
     bearing,
 )
 from Discordia.Interface.WebLogins import WebLogins
@@ -479,10 +480,20 @@ class WorldAdapter:
             where = out.name if isinstance(out, Town) else "an extraction point"
             text += f" Nearest way out: {where}, {squares} square{'s' * (squares != 1)} {bearing(here, out)}."
         seen: List[Tuple[str, Space]] = []
+
+        def lying_in_wait(
+            actor,
+        ) -> bool:  # Behavior.Ambush: hidden in the ruins until it springs
+            return (
+                isinstance(actor, Actors.Raider)
+                and actor.brain.action == "Ambush"
+                and isinstance(actor.location.terrain, RuinsTerrain)
+            )
+
         for actor in self.get_nearby_npcs(character) + self.get_nearby_players(
             character
         ):
-            if actor is not character:
+            if actor is not character and not lying_in_wait(actor):
                 kind = " (raider)" if isinstance(actor, Actors.Raider) else ""
                 kind = (
                     " (player)" if isinstance(actor, Actors.PlayerCharacter) else kind
