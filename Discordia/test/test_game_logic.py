@@ -3308,3 +3308,82 @@ def test_a_brain_saved_under_another_version_loads_fresh(adapter, tmp_path):
     [npc] = loaded.world.npcs
     assert npc.brain.action == "Wander"
     assert npc.quarry is None
+
+
+def _pile(world, player, square, values):
+    """`player` dies on `square` carrying $300 and one item per value; returns the items."""
+    items = [Items.Equipment(f"Thing {v}", 1, v) for v in values]
+    player.inventory += items
+    player.currency = 300
+    player.location = square
+    world.handle_player_death(player)
+    return items
+
+
+def test_a_greedy_raider_loots_a_death_pile_and_killing_it_gets_the_things_back(
+    adapter, lone_raider
+):
+    world = adapter.world
+    adapter.register_player(2, "Avenger")
+    victim, avenger = adapter.get_player(1), adapter.get_player(2)
+    avenger.location = None
+    corner = _plain_block(world, 8)
+    cheap, dear, dearest, middling = _pile(
+        world, victim, world.space_at(corner.x + 4, corner.y), [5, 50, 90, 20]
+    )
+    npc = _even_tempered(Actors.Raider(world, 50, "Magpie"))
+    npc.brain.greed = 1
+    world.add_actor(npc, corner)
+
+    assert [npc.brain.act(world) for _ in range(3)] == [[], [], []]
+    assert npc.brain.action == "Scavenge"
+    [news] = npc.brain.act(world)  # on the pile now
+    pile = npc.location
+    assert pile.x == corner.x + 4
+    squares = Behavior._squares(victim.location, pile)
+    where = GameSpace.bearing(victim.location, pile)
+    assert news.target is victim
+    assert (
+        news.text
+        == f"Someone is going through your things, {squares} squares to the {where}."
+    )
+    assert list(npc.inventory) == [
+        dearest,
+        dear,
+        middling,
+    ]  # what it can carry, best first
+    assert npc.currency >= 300
+    assert pile.remains.items == [cheap] and pile.remains.currency == 0
+    assert world.stats.piles_scavenged == 1
+
+    npc.brain.act(world)
+    assert npc.brain.action != "Scavenge"  # its hands are full
+    response = GameSpace.PlayerActionResponse()
+    avenger.loot(npc, response)
+    assert all(
+        any(i is t for t in avenger.inventory) for i in (dearest, dear, middling)
+    )
+    assert world.stats.items_recovered == 3
+
+
+def test_a_raider_leaves_a_pile_alone_while_someone_stands_near_it(
+    adapter, lone_raider
+):
+    world = adapter.world
+    adapter.register_player(2, "Guard")
+    victim, guard = adapter.get_player(1), adapter.get_player(2)
+    guard.player_class = (
+        Actors.RaiderClass()
+    )  # spared, so the raider doesn't hunt them instead
+    corner = _plain_block(world, 8)
+    pile = world.space_at(corner.x + 5, corner.y)
+    _pile(world, victim, pile, [50])
+    guard.location = world.space_at(corner.x + 7, corner.y)
+    npc = _even_tempered(Actors.Raider(world, 50, "Magpie"))
+    npc.brain.greed = 1
+    world.add_actor(npc, corner)
+    npc.brain.act(world)
+    assert npc.brain.action != "Scavenge"
+    guard.location = None
+    npc.brain.act(world)
+    assert npc.brain.action == "Scavenge"

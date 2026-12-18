@@ -91,7 +91,7 @@ rarely. One commit per item, in this order.
   retreats remembers who hurt it and, healed, scores hunting them higher. Metric: grudges that came back.
 - [x] Ambush and regroup: with no prey, a raider waits in ruins beside a road or a stocked cache; hurt or
   outgunned, it steps toward another raider. No free first hit (an open question). Metric: ambushes sprung.
-- [ ] Raiders loot death piles: with a pile in sight and nobody close, walk to it and take the most valuable items
+- [x] Raiders loot death piles: with a pile in sight and nobody close, walk to it and take the most valuable items
   it can carry into its inventory (killing it gets them back). DM the pile's owner where it is. Metrics: piles
   looted by NPCs, items players got back.
 - [ ] Rare NPC fights: two hostile NPCs on one square roll `NPC_FEUD_CHANCE` (start 0.02) a tick; raiders over a
@@ -339,3 +339,8 @@ Hand-rolled parts an existing library already does. Researched 2026-11-03; in th
   a third of the odds), it steps toward the nearest raider within sight; raiders a square apart pool their hit
   points in the odds, so a pair hunts what one alone wouldn't. 10 seeds x 2000: deaths 6.7 -> 7.3, worth 441 ->
   372, chase steps 473 -> 350, 3.6 ambushes sprung per run. The web map still draws an ambusher.
+- 2026-12-18 Raiders loot death piles (`Behavior.Scavenge`): a raider not hurt, with a live pile within sight and
+  no player within 2 squares of it or the pile, walks there (0.15 + 0.6 x greed, so a greedy one leaves a far-off
+  player for it) and takes the most valuable items by base value up to 3 carried (`NPC_CARRY`) and all the money.
+  The owner gets a DM: "Someone is going through your things, N squares to the X". Killing it loots them back.
+  New sim metrics. 10 seeds x 2000: 4.5 piles looted per run, 0.9 items got back; deaths 7.3 -> 6.5.
