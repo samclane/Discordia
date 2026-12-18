@@ -27,6 +27,11 @@ AMBUSH_REACH = 2
 # Regroup: a hurt raider, or one whose pack has under this share of the odds (its hit points and those of the
 # raiders a square or less away, against the prey's), steps toward another raider within NPC_SIGHT.
 OUTGUNNED = 1 / 3
+# Scavenge: a raider goes for a death pile within NPC_SIGHT when no player is within SCAVENGE_CLEAR squares of it or
+# of the pile, and takes the most valuable things on it, up to NPC_CARRY items in all, and the money. Killing it gets
+# them back (Actors.PlayerCharacter.loot). Greed decides how much it wants to.
+SCAVENGE_CLEAR = 2
+NPC_CARRY = 3
 
 
 class State(ABC):
@@ -171,9 +176,9 @@ class Fleeing(State):
 # --- The utility brain: roaming raiders ---------------------------------------------------------------------------
 # Each tick a raider scores every action and does the best one (the first, on a tie). Its traits, rolled 0 to 1 when
 # it's made, weight the scores: aggression and caution how much it likes its odds and where its flee line sits, and
-# caution how much it likes an ambush; greed waits for death piles to go for. Once hurt it backs off (or regroups
-# with another raider) and heals, holding a grudge against whoever hurt it, and healed it hunts them first. Later
-# steps add scavenging. The fight with a player on its square stays update(): hit, or disengage when hurt.
+# caution how much it likes an ambush, and greed how much it wants a death pile. Once hurt it backs off (or
+# regroups with another raider) and heals, holding a grudge against whoever hurt it, and healed it hunts them first.
+# The fight with a player on its square stays update(): hit, or disengage when hurt.
 
 
 class Action(ABC):
@@ -342,6 +347,71 @@ class Regroup(Action):
         return []
 
 
+class Scavenge(Action):
+    """A death pile in sight and nobody near (SCAVENGE_CLEAR): walk to it and take the most valuable things on it,
+    up to NPC_CARRY items in all, and its money. Each step there the pile's owner hears where it is, so they can
+    go and take it back. Greed is how much it wants to: a greedy raider leaves a far-off player for a pile.
+    """
+
+    def score(self, npc, world, prey):
+        brain = npc.brain
+        brain.pile = None
+        if brain.hurt or len(npc.inventory) >= NPC_CARRY:
+            return 0.0
+
+        def clear(s: GameSpace.Space) -> bool:
+            return not any(
+                p.location is not None and _squares(p.location, s) <= SCAVENGE_CLEAR
+                for p in world.players
+            )
+
+        if not clear(npc.location):
+            return 0.0
+        brain.pile = min(
+            (
+                s
+                for s in world.live_piles()
+                if _squares(s, npc.location) <= GameSpace.NPC_SIGHT and clear(s)
+            ),
+            key=lambda s: (_squares(s, npc.location), s.x, s.y),
+            default=None,
+        )
+        return 0.15 + 0.6 * brain.greed if brain.pile is not None else 0.0
+
+    def act(self, npc, world, prey):
+        there = npc.brain.pile
+        if there is not npc.location:
+            npc.step(there)
+        if npc.location is not there:
+            return []
+        pile = there.remains
+        room = NPC_CARRY - len(npc.inventory)
+        taken = sorted(pile.items, key=lambda item: item.base_value, reverse=True)[
+            :room
+        ]
+        if not taken and not pile.currency:
+            return []
+        pile.items = [item for item in pile.items if not any(item is t for t in taken)]
+        npc.inventory += taken
+        npc.taken += taken
+        npc.currency += pile.currency
+        pile.currency = 0
+        if not pile.items:
+            there.remains = None
+        world.stats.piles_scavenged += 1
+        owner = pile.owner
+        if owner not in world.players or owner.location is None:
+            return []
+        squares = _squares(owner.location, there)
+        where = GameSpace.bearing(owner.location, there)
+        text = (
+            f"Someone is going through your things, {squares} square{'s' * (squares != 1)} to the {where}."
+            if squares
+            else "Someone is going through your things, right here."
+        )
+        return [_warn(npc, owner, text)]
+
+
 class Retreat(Action):
     """Hurt past its flee line with prey in sight: keep away, so its kit is something you run down."""
 
@@ -370,7 +440,7 @@ class UtilityBrain:
     `grudge` is the player who last drove it off, and `grudge_tick` when (World.ticks; None outside a world).
     """
 
-    ACTIONS = (Retreat(), Hunt(), Regroup(), Ambush(), Wander())
+    ACTIONS = (Retreat(), Hunt(), Regroup(), Scavenge(), Ambush(), Wander())
 
     def __init__(self, owner: "Actors.NPC"):
         self.owner = owner
@@ -380,9 +450,10 @@ class UtilityBrain:
         self.grudge: Optional["Actors.PlayerCharacter"] = None
         self.grudge_tick: Optional[int] = None
         self.was = self.action  # last tick's action: Hunt springs an Ambush
-        # Set while scoring, for act() the same tick: where to lie in wait, and who to regroup with.
+        # Set while scoring, for act() the same tick: where to lie in wait, who to regroup with, which pile to loot.
         self.spot: Optional[GameSpace.Space] = None
         self.friend: Optional["Actors.NPC"] = None
+        self.pile: Optional[GameSpace.Space] = None
 
     @property
     def flee_at(self) -> float:

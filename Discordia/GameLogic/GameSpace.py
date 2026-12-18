@@ -909,6 +909,10 @@ class Stats:
     # Keyed by the danger level of the wilds you died in; 0 is anywhere that isn't wilds.
     deaths_by_level: Counter = field(default_factory=Counter)
     active_players: Set[Actors.PlayerCharacter] = field(default_factory=set)
+    # Death piles a raider went through (Behavior.Scavenge), and things players took back off a raider that had
+    # scavenged them (Actors.PlayerCharacter.loot).
+    piles_scavenged: int = 0
+    items_recovered: int = 0
 
 
 class World:

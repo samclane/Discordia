@@ -293,6 +293,8 @@ class NPC(Actor):
         self.quarry: PlayerCharacter | None = None  # who it last warned it's hunting
         # Where it died, so an attack queued on it this tick can say someone got there first (World.attack).
         self.fell_at: GameSpace.Space | None = None
+        # What it picked off death piles (Behavior.Scavenge), so a kill can count what came back. Not saved.
+        self.taken: List[Items.Equipment] = []
 
     def on_death(self) -> Inventory:
         self.fell_at, self.location = self.location, None  # type: ignore[assignment]  # despawns the NPC
@@ -906,6 +908,9 @@ class PlayerCharacter(Actor):
         corpse is what keeps a body from paying out twice, so every kill goes through here.
         """
         taken = [str(item) for item in corpse.inventory]
+        self.parent_world.stats.items_recovered += sum(
+            any(item is t for t in corpse.taken) for item in corpse.inventory
+        )
         if corpse.currency:
             taken.append(f"${corpse.currency}")
         response.items += corpse.inventory

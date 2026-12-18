@@ -512,6 +512,8 @@ def simulate(
                     "npc_chases_stuck": stuck,
                     "npc_grudges_back": grudges_back,
                     "npc_ambushes": ambushes,
+                    "npc_piles_looted": world.stats.piles_scavenged,
+                    "items_got_back": world.stats.items_recovered,
                 }
                 row["anomalies"] = anomalies(row)
                 if row["order_seconds"] > SLOW_ORDER:
@@ -667,6 +669,8 @@ def metrics(rows: List[dict]) -> Dict[str, float]:
         ),
         "npc grudges that came back": rows[-1]["npc_grudges_back"],
         "npc ambushes sprung": rows[-1]["npc_ambushes"],
+        "piles looted by npcs": rows[-1]["npc_piles_looted"],
+        "items players got back off npcs": rows[-1]["items_got_back"],
         "chunks explored": rows[-1]["chunks"],
         "slowest order (s)": round(max(r["order_seconds"] for r in rows), 3),
     }
